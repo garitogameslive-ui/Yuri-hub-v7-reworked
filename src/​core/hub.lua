@@ -348,8 +348,41 @@ end
 -- Submódulos
 local espMod = fetchModule("src/core/esp.lua")
 local movMod = fetchModule("src/core/movement.lua")
-local animMod = fetchModule("src/anim/r6_controllers.lua")
 local botMod = fetchModule("src/tools/yuri_bot.lua")
+
+local function detectRigType()
+	local char = player.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	if hum and hum.RigType == Enum.HumanoidRigType.R15 then
+		return "R15"
+	end
+	return "R6"
+end
+
+local activeRigMode = detectRigType()
+
+local function loadRigController(rigMode)
+	local path = (rigMode == "R15") and "src/anim/r15/controllers.lua" or "src/anim/r6/controllers.lua"
+	local mod = fetchModule(path)
+	if mod and type(mod.create) == "function" then
+		local ok, inst = pcall(mod.create)
+		if ok and type(inst) == "table" then
+			return inst
+		end
+	end
+	return {
+		rigType = rigMode,
+		setTweenSlop = function() notify("Modulo " .. path .. " pendente") end,
+		setHeadbop = function() notify("Modulo " .. path .. " pendente") end,
+		setBeatSway = function() notify("Modulo " .. path .. " pendente") end,
+		setCartoonFloor = function() notify("Modulo " .. path .. " pendente") end,
+		setCartoonAnim = function() notify("Modulo " .. path .. " pendente") end,
+		wave = function() triggerEmote("wave") end,
+		destroy = function() end,
+	}
+end
+
+local animCtrl = loadRigController(activeRigMode)
 
 local hasDrawing = (type(Drawing) == "table" and type(Drawing.new) == "function")
 local HubESP = espMod or {
@@ -381,19 +414,6 @@ local HubESP = espMod or {
 		end
 	end,
 }
-
-local function getAnimCtrl()
-	if animMod and animMod.create then return animMod.create() end
-	return {
-		setTweenSlop = function() notify("Modulo r6_controllers.lua pendente") end,
-		setHeadbop = function() notify("Modulo r6_controllers.lua pendente") end,
-		setCartoonFloor = function() notify("Modulo r6_controllers.lua pendente") end,
-		setCartoonAnim = function() notify("Modulo r6_controllers.lua pendente") end,
-		wave = function() triggerEmote("wave") end,
-		destroy = function() end,
-	}
-end
-local animCtrl = getAnimCtrl()
 
 if not botMod then
 	botMod = {
@@ -628,9 +648,17 @@ addButton(pVisuals, "Tema: Cyber Roxo", "Aplicar", function() applyTheme("cyber"
 addButton(pVisuals, "Tema: Dark Contraste", "Aplicar", function() applyTheme("dark") end)
 
 local pAnim = createPage("Animations")
-addSection(pAnim, "R6 Controllers")
-addToggle(pAnim, "TweenSlop R6", false, function(on) animCtrl.setTweenSlop(on) end)
-addToggle(pAnim, "Headbop R6", false, function(on) animCtrl.setHeadbop(on) end)
+addSection(pAnim, "Rig & Controllers (R6 / R15)")
+local rigBtn = addButton(pAnim, "Pasta de Animacao Ativa", activeRigMode, function()
+	activeRigMode = (activeRigMode == "R6") and "R15" or "R6"
+	if animCtrl and animCtrl.destroy then pcall(animCtrl.destroy) end
+	animCtrl = loadRigController(activeRigMode)
+	rigBtn.Text = activeRigMode
+	notify("Controller trocado para " .. activeRigMode)
+end)
+addToggle(pAnim, "TweenSlop", false, function(on) animCtrl.setTweenSlop(on) end)
+addToggle(pAnim, "Headbop", false, function(on) animCtrl.setHeadbop(on) end)
+addToggle(pAnim, "Beat Sway", false, function(on) animCtrl.setBeatSway(on) end)
 addToggle(pAnim, "Cartoon Fall: Andar no ar (2048)", false, function(on) animCtrl.setCartoonFloor(on) end)
 addToggle(pAnim, "Cartoon Fall: Animacao", false, function(on) animCtrl.setCartoonAnim(on) end)
 addButton(pAnim, "Cartoon Fall: /e wave", "Tchau", function() animCtrl.wave() end)
