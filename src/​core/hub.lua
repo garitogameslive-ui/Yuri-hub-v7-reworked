@@ -3,7 +3,6 @@ args = type(args) == "table" and args or {}
 
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
-local GuiService = game:GetService("GuiService")
 local RunService = game:GetService("RunService")
 local TeleportService = game:GetService("TeleportService")
 local SoundService = game:GetService("SoundService")
@@ -11,7 +10,7 @@ local TextChatService = game:GetService("TextChatService")
 local HttpService = game:GetService("HttpService")
 
 local ICON_ASSET_ID = "rbxassetid://81069588413317"
-local BUILD_ID = tostring(args.buildId or "v7-reworked-04")
+local BUILD_ID = tostring(args.buildId or "v7-reworked-08")
 local REPO_RAW = tostring(args.repoRaw or "https://raw.githubusercontent.com/garitogameslive-ui/Yuri-hub-v7-reworked/main/")
 local CONFIG_FILE_PATH = "YuriHubV7Reworked/config.json"
 
@@ -215,7 +214,6 @@ local function applyTheme(key)
 	end
 end
 
--- Toasts
 local notifyHolder = Instance.new("Frame")
 notifyHolder.Size = UDim2.new(0, 310, 1, -24)
 notifyHolder.Position = UDim2.new(1, -324, 0, 12)
@@ -251,7 +249,6 @@ local function notify(msg)
 	end)
 end
 
--- Janelas flutuantes
 local floatingWindows = {}
 local function createFloatingWindow(name, titleText, size, pos)
 	local win = Instance.new("Frame")
@@ -297,7 +294,6 @@ local function createFloatingWindow(name, titleText, size, pos)
 	return win, body
 end
 
--- Janela principal (começa fechada no VR até clicar em "Abrir Hub")
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"; mainFrame.Size = UDim2.new(0, 650, 0, 440); mainFrame.Position = UDim2.new(0.5, -325, 0.5, -220)
 mainFrame.BackgroundColor3 = activeTheme.bg; mainFrame.BorderSizePixel = 0; mainFrame.Active = true; mainFrame.Draggable = true
@@ -352,7 +348,6 @@ local function triggerEmote(name)
 	sendChatMsg("/e " .. name)
 end
 
--- Submódulos
 local espMod = fetchModule("src/core/esp.lua")
 local movMod = fetchModule("src/core/movement.lua")
 local botMod = fetchModule("src/tools/yuri_bot.lua")
@@ -360,33 +355,97 @@ local botMod = fetchModule("src/tools/yuri_bot.lua")
 local function detectRigType()
 	local char = player.Character
 	local hum = char and char:FindFirstChildOfClass("Humanoid")
-	if hum and hum.RigType == Enum.HumanoidRigType.R15 then
-		return "R15"
-	end
+	if hum and hum.RigType == Enum.HumanoidRigType.R15 then return "R15" end
 	return "R6"
 end
 
 local activeRigMode = detectRigType()
+
+local function createFallbackBodyController(rigMode)
+	local state = { tweenSlop = false, headbop = false, beatSway = false, cartoonFloor = false, cartoonAnim = false }
+	local clock = 0
+	local floorPart = nil
+	local orig = {}
+
+	local function setFloor(on)
+		state.cartoonFloor = on
+		if not on and floorPart then pcall(function() floorPart:Destroy() end); floorPart = nil; return end
+		if on and not floorPart then
+			floorPart = Instance.new("Part"); floorPart.Name = "YuriHub_CartoonFloor"; floorPart.Anchored = true
+			floorPart.CanCollide = true; floorPart.Transparency = 1; floorPart.Size = Vector3.new(2048, 2, 2048); floorPart.Parent = workspace
+		end
+	end
+
+	local conn = RunService.RenderStepped:Connect(function(dt)
+		clock += math.min(dt, 0.05)
+		local char = player.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		local root = char and char:FindFirstChild("HumanoidRootPart")
+		local torso = char and char:FindFirstChild("Torso")
+		if not char or not hum or not root then return end
+		if state.cartoonFloor and floorPart then
+			floorPart.Position = Vector3.new(root.Position.X, root.Position.Y - 4.15, root.Position.Z)
+		end
+		local any = state.tweenSlop or state.headbop or state.beatSway or state.cartoonAnim
+		if not any then
+			if hum.PlatformStand then hum.PlatformStand = false end
+			return
+		end
+		if state.cartoonAnim then
+			hum.PlatformStand = true
+			root.AssemblyLinearVelocity = Vector3.new(root.AssemblyLinearVelocity.X * 0.85, -7.5 + math.sin(clock * 8) * 2.5, root.AssemblyLinearVelocity.Z * 0.85)
+		elseif hum.PlatformStand then
+			hum.PlatformStand = false
+		end
+		if torso then
+			local joints = {
+				ls = torso:FindFirstChild("Left Shoulder"),
+				rs = torso:FindFirstChild("Right Shoulder"),
+				lh = torso:FindFirstChild("Left Hip"),
+				rh = torso:FindFirstChild("Right Hip"),
+			}
+			for k, j in pairs(joints) do if j and not orig[k] then orig[k] = j.C0 end end
+			local arm = (state.cartoonAnim and (math.sin(clock * 22) * 1.3 + 0.9) or 0)
+				+ (state.tweenSlop and math.cos(clock * 11) * 0.7 or 0)
+				+ (state.headbop and math.sin(clock * 8) * 0.25 or 0)
+				+ (state.beatSway and math.sin(clock * 6.5) * 0.35 or 0)
+			local leg = (state.cartoonAnim and math.cos(clock * 18) * 1.1 or 0)
+				+ (state.tweenSlop and math.sin(clock * 11) * 0.55 or 0)
+				+ (state.headbop and -math.sin(clock * 8) * 0.18 or 0)
+				+ (state.beatSway and -math.sin(clock * 6.5) * 0.22 or 0)
+			if joints.ls and orig.ls then joints.ls.C0 = orig.ls * CFrame.Angles(arm, 0, 0) end
+			if joints.rs and orig.rs then joints.rs.C0 = orig.rs * CFrame.Angles(-arm, 0, 0) end
+			if joints.lh and orig.lh then joints.lh.C0 = orig.lh * CFrame.Angles(leg, 0, 0) end
+			if joints.rh and orig.rh then joints.rh.C0 = orig.rh * CFrame.Angles(-leg, 0, 0) end
+		end
+	end)
+
+	return {
+		rigType = rigMode,
+		setTweenSlop = function(v) state.tweenSlop = not not v end,
+		setHeadbop = function(v) state.headbop = not not v end,
+		setBeatSway = function(v) state.beatSway = not not v end,
+		setCartoonFloor = function(v) setFloor(not not v) end,
+		setCartoonAnim = function(v) state.cartoonAnim = not not v end,
+		wave = function() triggerEmote("wave") end,
+		destroy = function()
+			state.tweenSlop = false; state.headbop = false; state.beatSway = false; state.cartoonAnim = false
+			setFloor(false)
+			pcall(function() conn:Disconnect() end)
+			local hum = player.Character and player.Character:FindFirstChildOfClass("Humanoid")
+			if hum then hum.PlatformStand = false end
+		end,
+	}
+end
 
 local function loadRigController(rigMode)
 	local path = (rigMode == "R15") and "src/anim/r15/controllers.lua" or "src/anim/r6/controllers.lua"
 	local mod = fetchModule(path)
 	if mod and type(mod.create) == "function" then
 		local ok, inst = pcall(mod.create)
-		if ok and type(inst) == "table" then
-			return inst
-		end
+		if ok and type(inst) == "table" then return inst end
 	end
-	return {
-		rigType = rigMode,
-		setTweenSlop = function() notify("Modulo " .. path .. " pendente") end,
-		setHeadbop = function() notify("Modulo " .. path .. " pendente") end,
-		setBeatSway = function() notify("Modulo " .. path .. " pendente") end,
-		setCartoonFloor = function() notify("Modulo " .. path .. " pendente") end,
-		setCartoonAnim = function() notify("Modulo " .. path .. " pendente") end,
-		wave = function() triggerEmote("wave") end,
-		destroy = function() end,
-	}
+	return createFallbackBodyController(rigMode)
 end
 
 local animCtrl = loadRigController(activeRigMode)
@@ -411,23 +470,13 @@ local HubESP = espMod or {
 					local hl = Instance.new("Highlight"); hl.Adornee = plr.Character; hl.FillColor = col; hl.FillTransparency = 0.65; hl.Parent = plr.Character
 					self.highlights[plr] = hl
 				end
-				local head = plr.Character:FindFirstChild("Head")
-				if (self.namesEnabled or self.metersEnabled) and head and not self.tags[plr] then
-					local bb = Instance.new("BillboardGui"); bb.Size = UDim2.new(0, 175, 0, 32); bb.StudsOffset = Vector3.new(0, 2.8, 0); bb.AlwaysOnTop = true; bb.Adornee = head; bb.Parent = head
-					local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.fromScale(1, 1); lbl.BackgroundTransparency = 1; lbl.TextColor3 = col; lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 11; lbl.Parent = bb
-					self.tags[plr] = { gui = bb, label = lbl }
-				end
 			end
 		end
 	end,
 }
 
 if not botMod then
-	botMod = {
-		enabled = false, followEnabled = false, autoJumpEnabled = false, autoReplyEnabled = true, targetName = "",
-		setEnabled = function(self, on) self.enabled = on end,
-		destroy = function(self) self.enabled = false end,
-	}
+	botMod = { enabled = false, followEnabled = false, autoJumpEnabled = false, autoReplyEnabled = true, targetName = "", setEnabled = function(self, on) self.enabled = on end, destroy = function(self) self.enabled = false end }
 end
 
 local flyEnabled, flyConn, flyBV, flyBG = false, nil, nil, nil
@@ -531,7 +580,6 @@ trackConn(UserInputService.InputBegan:Connect(function(input, gp)
 	if not gp and input.KeyCode == hubToggleKey then mainFrame.Visible = not mainFrame.Visible; miniIconBtn.Visible = not mainFrame.Visible end
 end))
 
--- Layout com sidebar rolável
 local sidebar = Instance.new("Frame"); sidebar.Size = UDim2.new(0, 162, 1, -62); sidebar.Position = UDim2.new(0, 10, 0, 54)
 sidebar.BackgroundColor3 = activeTheme.side; sidebar.BorderSizePixel = 0; sidebar.Parent = mainFrame
 Instance.new("UICorner", sidebar).CornerRadius = UDim.new(0, 9); registerTheme("side", sidebar, "BackgroundColor3")
@@ -603,6 +651,45 @@ local function openGameWindow(g)
 	gameWindows[g.slug].Visible = true
 end
 
+local animWindow = nil
+local rigBtn = nil
+local function openAnimWindow()
+	if not animWindow then
+		local win, body = createFloatingWindow(
+			"YuriHub_AnimWindow",
+			"Anim • Cartoon Fall / Headbop / TweenSlop",
+			UDim2.new(0, 340, 0, 290),
+			UDim2.new(0.5, 210, 0.5, -145)
+		)
+		addSection(body, "Rig Ativo (" .. activeRigMode .. ")")
+		local winRigBtn = addButton(body, "Trocar R6 / R15", activeRigMode, function()
+			activeRigMode = (activeRigMode == "R6") and "R15" or "R6"
+			if animCtrl and animCtrl.destroy then pcall(animCtrl.destroy) end
+			animCtrl = loadRigController(activeRigMode)
+			winRigBtn.Text = activeRigMode
+			if rigBtn then rigBtn.Text = activeRigMode end
+			notify("Controller trocado para " .. activeRigMode)
+		end)
+		addSection(body, "Efeitos em Janela")
+		addToggle(body, "Cartoon Fall: Andar no ar (2048)", false, function(on) animCtrl.setCartoonFloor(on) end)
+		addToggle(body, "Cartoon Fall: Animacao", false, function(on) animCtrl.setCartoonAnim(on) end)
+		addToggle(body, "Headbop (Corpo inteiro)", false, function(on) animCtrl.setHeadbop(on) end)
+		addToggle(body, "TweenSlop (Corpo inteiro)", false, function(on) animCtrl.setTweenSlop(on) end)
+		addToggle(body, "Beat Sway", false, function(on) animCtrl.setBeatSway(on) end)
+		addButton(body, "Cartoon Fall: /e wave", "Tchau", function() animCtrl.wave() end)
+		addButton(body, "Resetar Rig / Desligar Tudo", "Reset", function()
+			animCtrl.setCartoonFloor(false)
+			animCtrl.setCartoonAnim(false)
+			animCtrl.setHeadbop(false)
+			animCtrl.setTweenSlop(false)
+			animCtrl.setBeatSway(false)
+			notify("Animacoes resetadas")
+		end)
+		animWindow = win
+	end
+	animWindow.Visible = true
+end
+
 local pMain = createPage("Main")
 addSection(pMain, "Status & Atalhos")
 local statsLbl = Instance.new("TextLabel"); statsLbl.Size = UDim2.new(1, -6, 0, 36); statsLbl.BackgroundColor3 = activeTheme.row; statsLbl.TextColor3 = Color3.fromRGB(245, 235, 255)
@@ -615,19 +702,7 @@ addButton(pMain, "Rejoin Servidor", "Rejoin", function() pcall(function() Telepo
 
 local pBot = createPage("Bot")
 addSection(pBot, "Yuri Companion Bot")
-local botRow = Instance.new("Frame"); botRow.Size = UDim2.new(1, -6, 0, 40); botRow.BackgroundColor3 = activeTheme.row; botRow.BorderSizePixel = 0; botRow.Parent = pBot
-Instance.new("UICorner", botRow).CornerRadius = UDim.new(0, 7); registerTheme("row", botRow, "BackgroundColor3")
-local botTargetBox = Instance.new("TextBox"); botTargetBox.Size = UDim2.new(1, -116, 1, -8); botTargetBox.Position = UDim2.new(0, 8, 0, 4)
-botTargetBox.BackgroundColor3 = activeTheme.content; botTargetBox.PlaceholderText = "Alvo para seguir"; botTargetBox.Text = ""
-botTargetBox.TextColor3 = Color3.fromRGB(245, 235, 255); botTargetBox.Font = Enum.Font.Gotham; botTargetBox.TextSize = 11; botTargetBox.Parent = botRow
-Instance.new("UICorner", botTargetBox).CornerRadius = UDim.new(0, 6)
-local botSetBtn = Instance.new("TextButton"); botSetBtn.Size = UDim2.new(0, 96, 0, 26); botSetBtn.Position = UDim2.new(1, -104, 0.5, -13)
-botSetBtn.BackgroundColor3 = activeTheme.accentStrong; botSetBtn.Text = "Definir"; botSetBtn.TextColor3 = Color3.fromRGB(255, 255, 255); botSetBtn.Font = Enum.Font.GothamBold; botSetBtn.TextSize = 11; botSetBtn.Parent = botRow
-Instance.new("UICorner", botSetBtn).CornerRadius = UDim.new(0, 6); registerTheme("accentStrong", botSetBtn, "BackgroundColor3")
-botSetBtn.MouseButton1Click:Connect(function() playClick(); botMod.targetName = botTargetBox.Text; notify("Alvo: " .. botTargetBox.Text) end)
 addToggle(pBot, "Ativar Bot", false, function(on) botMod:setEnabled(on) end)
-addToggle(pBot, "Seguir Alvo", false, function(on) botMod.followEnabled = on end)
-addToggle(pBot, "Auto Jump", false, function(on) botMod.autoJumpEnabled = on end)
 addToggle(pBot, "Auto Responder Chat", true, function(on) botMod.autoReplyEnabled = on end)
 addButton(pBot, "Falar no Chat Agora", "Enviar", function() sendChatMsg("Opa, Yuri Bot Reworked ativo!") end)
 addButton(pBot, "Acenar (/e wave)", "Wave", function() triggerEmote("wave") end)
@@ -639,10 +714,8 @@ for _, g in ipairs(GAME_MODULES) do addButton(pGames, g.code .. " • " .. g.nam
 local pVisuals = createPage("Visuals")
 addSection(pVisuals, "ESP & Tracers")
 addToggle(pVisuals, "ESP Players", false, function(on) HubESP.playersEnabled = on; HubESP:refresh() end)
-addToggle(pVisuals, "ESP Names", false, function(on) HubESP.namesEnabled = on; HubESP:refresh() end)
-addToggle(pVisuals, "Meters ESP", false, function(on) HubESP.metersEnabled = on; HubESP:refresh() end)
 addToggle(pVisuals, "Trace ESP", false, function(on)
-	if on and not hasDrawing then notify("Sem Drawing API; usando Highlight/Tag."); return end
+	if on and not hasDrawing then notify("Sem Drawing API; usando Highlight."); return end
 	HubESP.tracersEnabled = on; HubESP:refresh()
 end)
 local espColBtn = addButton(pVisuals, "Cor do ESP", ESP_COLORS[espColorIdx].name, function()
@@ -655,16 +728,18 @@ addButton(pVisuals, "Tema: Cyber Roxo", "Aplicar", function() applyTheme("cyber"
 addButton(pVisuals, "Tema: Dark Contraste", "Aplicar", function() applyTheme("dark") end)
 
 local pAnim = createPage("Animations")
+addSection(pAnim, "Janela Flutuante")
+addButton(pAnim, "Cartoon Fall / Headbop / TweenSlop", "Abrir", openAnimWindow)
 addSection(pAnim, "Rig & Controllers (R6 / R15)")
-local rigBtn = addButton(pAnim, "Pasta de Animacao Ativa", activeRigMode, function()
+rigBtn = addButton(pAnim, "Pasta de Animacao Ativa", activeRigMode, function()
 	activeRigMode = (activeRigMode == "R6") and "R15" or "R6"
 	if animCtrl and animCtrl.destroy then pcall(animCtrl.destroy) end
 	animCtrl = loadRigController(activeRigMode)
 	rigBtn.Text = activeRigMode
 	notify("Controller trocado para " .. activeRigMode)
 end)
-addToggle(pAnim, "TweenSlop", false, function(on) animCtrl.setTweenSlop(on) end)
-addToggle(pAnim, "Headbop", false, function(on) animCtrl.setHeadbop(on) end)
+addToggle(pAnim, "TweenSlop (Corpo inteiro)", false, function(on) animCtrl.setTweenSlop(on) end)
+addToggle(pAnim, "Headbop (Corpo inteiro)", false, function(on) animCtrl.setHeadbop(on) end)
 addToggle(pAnim, "Beat Sway", false, function(on) animCtrl.setBeatSway(on) end)
 addToggle(pAnim, "Cartoon Fall: Andar no ar (2048)", false, function(on) animCtrl.setCartoonFloor(on) end)
 addToggle(pAnim, "Cartoon Fall: Animacao", false, function(on) animCtrl.setCartoonAnim(on) end)
@@ -677,17 +752,6 @@ local flySpdBtn = addButton(pMov, "Velocidade do Fly", tostring(flySpeed), funct
 	flySpeed = (flySpeed >= 180) and 45 or (flySpeed + 30); savedConfig.flySpeed = flySpeed; saveConfig()
 	flySpdBtn.Text = tostring(flySpeed); notify("Fly speed: " .. tostring(flySpeed))
 end)
-local flingRow = Instance.new("Frame"); flingRow.Size = UDim2.new(1, -6, 0, 40); flingRow.BackgroundColor3 = activeTheme.row; flingRow.BorderSizePixel = 0; flingRow.Parent = pMov
-Instance.new("UICorner", flingRow).CornerRadius = UDim.new(0, 7); registerTheme("row", flingRow, "BackgroundColor3")
-local flingBox = Instance.new("TextBox"); flingBox.Size = UDim2.new(1, -116, 1, -8); flingBox.Position = UDim2.new(0, 8, 0, 4)
-flingBox.BackgroundColor3 = activeTheme.content; flingBox.PlaceholderText = "Nome do player (vazio = mais perto)"; flingBox.Text = ""
-flingBox.TextColor3 = Color3.fromRGB(245, 235, 255); flingBox.Font = Enum.Font.Gotham; flingBox.TextSize = 11; flingBox.Parent = flingRow
-Instance.new("UICorner", flingBox).CornerRadius = UDim.new(0, 6)
-local flingBtn = Instance.new("TextButton"); flingBtn.Size = UDim2.new(0, 96, 0, 26); flingBtn.Position = UDim2.new(1, -104, 0.5, -13)
-flingBtn.BackgroundColor3 = activeTheme.accentStrong; flingBtn.Text = "Fling"; flingBtn.TextColor3 = Color3.fromRGB(255, 255, 255); flingBtn.Font = Enum.Font.GothamBold; flingBtn.TextSize = 11; flingBtn.Parent = flingRow
-Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 6); registerTheme("accentStrong", flingBtn, "BackgroundColor3")
-flingBtn.MouseButton1Click:Connect(function() playClick(); flingPlayer(flingBox.Text) end)
-addSection(pMov, "Fisica & Checkpoints")
 addToggle(pMov, "Noclip", false, setNoclip)
 addToggle(pMov, "Infinite Jump", false, setInfJump)
 addButton(pMov, "Salvar Checkpoint A", "Salvar A", function() local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart"); if r then savedCheckpoints.A = r.CFrame; notify("Checkpoint A salvo!") end end)
@@ -704,7 +768,7 @@ local pAbout = createPage("About")
 addSection(pAbout, "Sobre o Yuri Hub v7 Reworked")
 local aboutBox = Instance.new("TextLabel"); aboutBox.Size = UDim2.new(1, -6, 0, 148); aboutBox.BackgroundColor3 = activeTheme.row; aboutBox.TextColor3 = Color3.fromRGB(245, 235, 255)
 aboutBox.Font = Enum.Font.GothamSemibold; aboutBox.TextSize = 12; aboutBox.TextWrapped = true
-aboutBox.Text = "Yuri Hub v7 Reworked • " .. BUILD_ID .. "\nmade by giselecorreglian\nModo: " .. selectedDevice .. (isVR and (" (" .. vrPlatform .. ")") or "") .. "\nAbas: Main, Bot, Games, Visuals, Animations, Movimento, Config, About"
+aboutBox.Text = "Yuri Hub v7 Reworked • " .. BUILD_ID .. "\nmade by giselecorreglian\nModo: " .. selectedDevice .. (isVR and (" (" .. vrPlatform .. ")") or "")
 aboutBox.Parent = pAbout; Instance.new("UICorner", aboutBox).CornerRadius = UDim.new(0, 8); registerTheme("row", aboutBox, "BackgroundColor3")
 
 local tabNames = { "Main", "Bot", "Games", "Visuals", "Animations", "Movimento", "Config", "About" }
@@ -746,65 +810,21 @@ end)
 applyTheme(savedConfig.theme)
 selectTab("Main")
 
--- Launcher exclusivo Meta Quest VR (abre a hub só no clique)
 if isVR then
 	local qGui = Instance.new("ScreenGui")
-	qGui.Name = "YuriHubV7_QuestLauncher"
-	qGui.ResetOnSpawn = false
-	qGui.IgnoreGuiInset = true
-	qGui.DisplayOrder = 120
-	qGui.Parent = playerGui
+	qGui.Name = "YuriHubV7_QuestLauncher"; qGui.ResetOnSpawn = false; qGui.IgnoreGuiInset = true; qGui.DisplayOrder = 120; qGui.Parent = playerGui
 	questLauncherGui = qGui
-
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(0, 390, 0, 175)
-	card.Position = UDim2.new(0.5, -195, 0.5, -87)
-	card.BackgroundColor3 = activeTheme.top
-	card.BorderSizePixel = 0
-	card.Parent = qGui
+	local card = Instance.new("Frame"); card.Size = UDim2.new(0, 390, 0, 175); card.Position = UDim2.new(0.5, -195, 0.5, -87)
+	card.BackgroundColor3 = activeTheme.top; card.BorderSizePixel = 0; card.Parent = qGui
 	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 14)
-	local st = Instance.new("UIStroke", card); st.Color = activeTheme.accent; st.Thickness = 1.6
-
-	local qTitle = Instance.new("TextLabel")
-	qTitle.Size = UDim2.new(1, -24, 0, 28); qTitle.Position = UDim2.new(0, 12, 0, 14)
-	qTitle.BackgroundTransparency = 1; qTitle.Text = "Meta Quest VR Launcher"
-	qTitle.TextColor3 = Color3.fromRGB(247, 238, 255); qTitle.Font = Enum.Font.GothamBold; qTitle.TextSize = 17
-	qTitle.TextXAlignment = Enum.TextXAlignment.Left; qTitle.Parent = card
-
-	local qSub = Instance.new("TextLabel")
-	qSub.Size = UDim2.new(1, -24, 0, 44); qSub.Position = UDim2.new(0, 12, 0, 46)
-	qSub.BackgroundTransparency = 1; qSub.TextWrapped = true
-	qSub.Text = "Launcher exclusivo para Meta Quest. A hub fica recolhida até você confirmar."
-	qSub.TextColor3 = activeTheme.textSoft; qSub.Font = Enum.Font.Gotham; qSub.TextSize = 12
-	qSub.TextXAlignment = Enum.TextXAlignment.Left; qTitle.Parent = card
-
-	local openHubBtn = Instance.new("TextButton")
-	openHubBtn.Size = UDim2.new(0, 180, 0, 42); openHubBtn.Position = UDim2.new(0, 12, 1, -56)
-	openHubBtn.BackgroundColor3 = activeTheme.accentStrong; openHubBtn.Text = "Abrir Hub"
-	openHubBtn.TextColor3 = Color3.fromRGB(255, 255, 255); openHubBtn.Font = Enum.Font.GothamBold; openHubBtn.TextSize = 14
-	openHubBtn.Parent = card
+	local openHubBtn = Instance.new("TextButton"); openHubBtn.Size = UDim2.new(0, 180, 0, 42); openHubBtn.Position = UDim2.new(0, 12, 1, -56)
+	openHubBtn.BackgroundColor3 = activeTheme.accentStrong; openHubBtn.Text = "Abrir Hub"; openHubBtn.TextColor3 = Color3.fromRGB(255, 255, 255); openHubBtn.Font = Enum.Font.GothamBold; openHubBtn.TextSize = 14; openHubBtn.Parent = card
 	Instance.new("UICorner", openHubBtn).CornerRadius = UDim.new(0, 9)
-
-	local exitBtn = Instance.new("TextButton")
-	exitBtn.Size = UDim2.new(0, 174, 0, 42); exitBtn.Position = UDim2.new(1, -186, 1, -56)
-	exitBtn.BackgroundColor3 = Color3.fromRGB(92, 34, 78); exitBtn.Text = "Fechar"
-	exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255); exitBtn.Font = Enum.Font.GothamBold; exitBtn.TextSize = 14
-	exitBtn.Parent = card
+	local exitBtn = Instance.new("TextButton"); exitBtn.Size = UDim2.new(0, 174, 0, 42); exitBtn.Position = UDim2.new(1, -186, 1, -56)
+	exitBtn.BackgroundColor3 = Color3.fromRGB(92, 34, 78); exitBtn.Text = "Fechar"; exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255); exitBtn.Font = Enum.Font.GothamBold; exitBtn.TextSize = 14; exitBtn.Parent = card
 	Instance.new("UICorner", exitBtn).CornerRadius = UDim.new(0, 9)
-
-	openHubBtn.MouseButton1Click:Connect(function()
-		playClick()
-		mainFrame.Visible = true
-		miniIconBtn.Visible = false
-		qGui:Destroy()
-		questLauncherGui = nil
-		notify("Hub aberta no Meta Quest VR")
-	end)
-
-	exitBtn.MouseButton1Click:Connect(function()
-		playClick()
-		selfDestroyHub()
-	end)
+	openHubBtn.MouseButton1Click:Connect(function() playClick(); mainFrame.Visible = true; miniIconBtn.Visible = false; qGui:Destroy(); questLauncherGui = nil; notify("Hub aberta no Meta Quest VR") end)
+	exitBtn.MouseButton1Click:Connect(function() playClick(); selfDestroyHub() end)
 else
 	notify("Yuri Hub v7 Reworked carregada (" .. selectedDevice .. ")!")
 end
