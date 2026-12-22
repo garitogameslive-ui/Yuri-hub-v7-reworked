@@ -10,7 +10,7 @@ local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChi
 if not playerGui then return end
 
 local REPO_RAW = "https://raw.githubusercontent.com/garitogameslive-ui/Yuri-hub-v7-reworked/main/"
-local BUILD_ID = "v7-reworked-03"
+local BUILD_ID = "v7-reworked-04"
 local ICON_ASSET_ID = "rbxassetid://81069588413317"
 
 local HUB_CANDIDATES = {
@@ -21,10 +21,10 @@ local HUB_CANDIDATES = {
 }
 
 local DEVICE_OPTIONS = {
-	{ id = "Tablet", label = "Tablet", desc = "Tela grande touch + UI adaptada" },
-	{ id = "Mobile", label = "Mobile (Celular)", desc = "Controles touch compactos" },
-	{ id = "PC", label = "PC", desc = "Teclado, mouse e atalho F8" },
-	{ id = "VR", label = "VR", desc = "Modo launcher VR (em preparo)" },
+	{ id = "Tablet", label = "Tablet", desc = "Ecrã grande touch + UI adaptada" },
+	{ id = "Mobile", label = "Mobile (Celular)", desc = "Controlos touch compactos" },
+	{ id = "PC", label = "PC", desc = "Teclado, rato e atalho F8" },
+	{ id = "VR", label = "VR", desc = "Modo launcher VR (Meta Quest)" },
 }
 
 for _, name in ipairs({
@@ -41,7 +41,7 @@ end
 
 local cancelled = false
 
-local function httpGetSafe(url)
+local function httpGetDetailed(url)
 	local ok, body = pcall(function()
 		return game:HttpGet(url, true)
 	end)
@@ -50,16 +50,21 @@ local function httpGetSafe(url)
 			return game:HttpGet(url)
 		end)
 	end
-	if not ok or type(body) ~= "string" then
-		return nil
+	if not ok then
+		return nil, "HttpGet erro: " .. tostring(body)
+	end
+	if type(body) ~= "string" or #body < 15 then
+		return nil, "Resposta vazia/curta"
 	end
 	body = body:gsub("\r\n", "\n")
-	if #body < 15 then return nil end
-	local head = body:sub(1, 200):lower()
-	if head:find("<!doctype html", 1, true) or head:find("<html", 1, true) or head:find("404: not found", 1, true) then
-		return nil
+	local head = body:sub(1, 220):lower()
+	if head:find("<!doctype html", 1, true) or head:find("<html", 1, true) then
+		return nil, "HTML/404 (caminho inexistente ou repo privado)"
 	end
-	return body
+	if head:find("404: not found", 1, true) then
+		return nil, "404 Not Found"
+	end
+	return body, nil
 end
 
 local function fetchRaw(path)
@@ -67,18 +72,24 @@ local function fetchRaw(path)
 	local clean = tostring(path or ""):gsub("^/+", "")
 	if clean == "" then return nil, "Caminho vazio" end
 
-	local nonce = tostring(os.clock()):gsub("%.", "") .. "_" .. tostring(math.random(1000, 9999))
-	local sep = clean:find("?", 1, true) and "&" or "?"
-	local urlWithCb = REPO_RAW .. clean .. sep .. "cb=" .. nonce
+	local bases = {
+		REPO_RAW,
+		"https://raw.githubusercontent.com/garitogameslive-ui/Yuri-hub-v7-reworked/refs/heads/main/",
+	}
+	local lastReason = "Falha ao baixar " .. clean
 
-	local src = httpGetSafe(urlWithCb)
-	if not src then
-		src = httpGetSafe(REPO_RAW .. clean)
+	for _, base in ipairs(bases) do
+		local nonce = tostring(os.clock()):gsub("%.", "") .. "_" .. tostring(math.random(1000, 9999))
+		local sep = clean:find("?", 1, true) and "&" or "?"
+		local src, reason = httpGetDetailed(base .. clean .. sep .. "cb=" .. nonce)
+		if src then return src, nil end
+
+		src, reason = httpGetDetailed(base .. clean)
+		if src then return src, nil end
+		lastReason = clean .. " -> " .. tostring(reason)
 	end
-	if not src then
-		return nil, "Falha ao baixar " .. clean
-	end
-	return src, nil
+
+	return nil, lastReason
 end
 
 local function compileSource(src, chunkName)
@@ -117,8 +128,8 @@ loadGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 loadGui.Parent = playerGui
 
 local panel = Instance.new("Frame")
-panel.Size = UDim2.new(0, 410, 0, 178)
-panel.Position = UDim2.new(0.5, -205, 0.5, -89)
+panel.Size = UDim2.new(0, 420, 0, 186)
+panel.Position = UDim2.new(0.5, -210, 0.5, -93)
 panel.BackgroundColor3 = Color3.fromRGB(18, 11, 28)
 panel.BorderSizePixel = 0
 panel.Parent = loadGui
@@ -144,7 +155,7 @@ iconStroke.Color = Color3.fromRGB(216, 180, 254)
 iconStroke.Thickness = 1.6
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, -142, 0, 24)
+title.Size = UDim2.new(1, -146, 0, 24)
 title.Position = UDim2.new(0, 98, 0, 14)
 title.BackgroundTransparency = 1
 title.Text = "Yuri Hub v7 Reworked"
@@ -188,13 +199,13 @@ credit.TextXAlignment = Enum.TextXAlignment.Left
 credit.Parent = panel
 
 local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -114, 0, 34)
+status.Size = UDim2.new(1, -114, 0, 44)
 status.Position = UDim2.new(0, 98, 0, 60)
 status.BackgroundTransparency = 1
 status.Text = "A iniciar..."
 status.TextColor3 = Color3.fromRGB(216, 180, 254)
 status.Font = Enum.Font.Gotham
-status.TextSize = 12
+status.TextSize = 11
 status.TextWrapped = true
 status.TextXAlignment = Enum.TextXAlignment.Left
 status.Parent = panel
@@ -283,6 +294,29 @@ local function showError(msg)
 	status.TextColor3 = Color3.fromRGB(255, 130, 150)
 	setProgress(1, tostring(msg))
 	warn("[YuriHubV7 Loader] " .. tostring(msg))
+
+	local retryBtn = panel:FindFirstChild("RetryBtn")
+	if not retryBtn then
+		retryBtn = Instance.new("TextButton")
+		retryBtn.Name = "RetryBtn"
+		retryBtn.Size = UDim2.new(0, 110, 0, 24)
+		retryBtn.Position = UDim2.new(1, -126, 1, -84)
+		retryBtn.BackgroundColor3 = Color3.fromRGB(124, 58, 237)
+		retryBtn.Text = "Tentar dnv"
+		retryBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+		retryBtn.Font = Enum.Font.GothamBold
+		retryBtn.TextSize = 11
+		retryBtn.Parent = panel
+		Instance.new("UICorner", retryBtn).CornerRadius = UDim.new(0, 6)
+		retryBtn.MouseButton1Click:Connect(function()
+			closeLoading()
+			local srcRetry = httpGetDetailed(REPO_RAW .. "loader.lua?cb=" .. tostring(os.time()))
+			if srcRetry then
+				local fnRetry = loadstring(srcRetry, "@loader_retry")
+				if type(fnRetry) == "function" then pcall(fnRetry) end
+			end
+		end)
+	end
 end
 
 -- Busca e compilação da hub antes de abrir o seletor
@@ -327,7 +361,7 @@ setProgress(1, "Carregamento concluído")
 task.wait(0.15)
 closeLoading()
 
--- 2. Seletor de dispositivo (não abre a hub antes da escolha)
+-- 2. Seletor de dispositivo
 local function promptDeviceSelection()
 	local suggested = autoSuggestDevice()
 	local pickerGui = Instance.new("ScreenGui")
@@ -364,7 +398,7 @@ local function promptDeviceSelection()
 	pSub.Size = UDim2.new(1, -24, 0, 20)
 	pSub.Position = UDim2.new(0, 12, 0, 38)
 	pSub.BackgroundTransparency = 1
-	pSub.Text = "Sugestão automática: " .. suggested .. "  •  VR pronto para seu launcher"
+	pSub.Text = "Sugestão automática: " .. suggested .. "  •  VR pronto para o seu launcher"
 	pSub.TextColor3 = Color3.fromRGB(196, 181, 253)
 	pSub.Font = Enum.Font.Gotham
 	pSub.TextSize = 12
