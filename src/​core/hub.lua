@@ -11,9 +11,14 @@ local TextChatService = game:GetService("TextChatService")
 local HttpService = game:GetService("HttpService")
 
 local ICON_ASSET_ID = "rbxassetid://81069588413317"
-local BUILD_ID = tostring(args.buildId or "v7-reworked-01")
+local BUILD_ID = tostring(args.buildId or "v7-reworked-03")
 local REPO_RAW = tostring(args.repoRaw or "https://raw.githubusercontent.com/garitogameslive-ui/Yuri-hub-v7-reworked/main/")
 local CONFIG_FILE_PATH = "YuriHubV7Reworked/config.json"
+
+local VALID_DEVICES = { Tablet = true, Mobile = true, PC = true, VR = true }
+local selectedDevice = VALID_DEVICES[args.device] and args.device or (args.isVR and "VR" or "PC")
+local isVR = (selectedDevice == "VR")
+local vrPlatform = "Meta Quest"
 
 local GAME_MODULES = {
 	{ code = "MM2", slug = "mm2", name = "Murder Mystery 2" },
@@ -24,6 +29,13 @@ local GAME_MODULES = {
 	{ code = "DRS", slug = "drs", name = "Doors" },
 	{ code = "MES", slug = "mes", name = "Meme Sea" },
 	{ code = "NDS", slug = "nds", name = "Natural Disaster Survival" },
+}
+
+local PLACE_TO_GAME = {
+	[142823291] = "mm2",
+	[13772394625] = "bladeball",
+	[5663992448] = "pgy",
+	[189707] = "nds",
 }
 
 local THEMES = {
@@ -68,10 +80,10 @@ local ESP_COLORS = {
 
 local player = Players.LocalPlayer
 if not player then return end
-local playerGui = player:WaitForChild("PlayerGui", 10)
+local playerGui = player:FindFirstChildOfClass("PlayerGui") or player:WaitForChild("PlayerGui", 15)
 if not playerGui then return end
 
-for _, name in ipairs({ "YuriHubV6", "YuriHubV7", "YuriHubV7_Reworked", "YuriHubV7_LoadError", "LoadingScreenYuriHubV7" }) do
+for _, name in ipairs({ "YuriHubV6", "YuriHubV7", "YuriHubV7_Reworked", "YuriHubV7_LoadError", "LoadingScreenYuriHubV7", "YuriHubV7_QuestLauncher" }) do
 	local old = playerGui:FindFirstChild(name)
 	if old then pcall(function() old:Destroy() end) end
 end
@@ -154,12 +166,26 @@ local function fetchModule(relPath)
 	return okMod and mod or nil
 end
 
+local function detectGame()
+	local slug = PLACE_TO_GAME[game.PlaceId]
+	if not slug then return nil end
+	for _, g in ipairs(GAME_MODULES) do
+		if g.slug == slug then return g end
+	end
+	return nil
+end
+local detectedGame = detectGame()
+
 local screenGui = Instance.new("ScreenGui")
 screenGui.Name = "YuriHubV7_Reworked"
 screenGui.ResetOnSpawn = false
 screenGui.IgnoreGuiInset = true
 screenGui.DisplayOrder = 70
 screenGui.Parent = playerGui
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = (selectedDevice == "Mobile") and 0.88 or (selectedDevice == "Tablet" and 0.95 or 1.0)
+uiScale.Parent = screenGui
 
 local themeTargets = { bg = {}, top = {}, side = {}, content = {}, row = {}, accent = {}, accentStrong = {}, textSoft = {} }
 local function registerTheme(bucket, inst, prop)
@@ -264,10 +290,11 @@ local function createFloatingWindow(name, titleText, size, pos)
 	return win, body
 end
 
--- Janela principal
+-- Janela principal (começa fechada no VR até clicar em "Abrir Hub")
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "Main"; mainFrame.Size = UDim2.new(0, 650, 0, 440); mainFrame.Position = UDim2.new(0.5, -325, 0.5, -220)
-mainFrame.BackgroundColor3 = activeTheme.bg; mainFrame.BorderSizePixel = 0; mainFrame.Active = true; mainFrame.Draggable = true; mainFrame.Parent = screenGui
+mainFrame.BackgroundColor3 = activeTheme.bg; mainFrame.BorderSizePixel = 0; mainFrame.Active = true; mainFrame.Draggable = true
+mainFrame.Visible = not isVR; mainFrame.Parent = screenGui
 Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 12); registerTheme("bg", mainFrame, "BackgroundColor3")
 local mainStroke = Instance.new("UIStroke", mainFrame); mainStroke.Color = activeTheme.accent; mainStroke.Thickness = 1.4; registerTheme("accent", mainStroke, "Color")
 
@@ -281,8 +308,8 @@ topIcon.BackgroundColor3 = activeTheme.row; topIcon.Image = ICON_ASSET_ID; topIc
 Instance.new("UICorner", topIcon).CornerRadius = UDim.new(1, 0)
 
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(0, 380, 1, 0); title.Position = UDim2.new(0, 50, 0, 0)
-title.BackgroundTransparency = 1; title.Text = "Yuri Hub v7 Reworked  •  " .. BUILD_ID; title.TextColor3 = Color3.fromRGB(247, 238, 255)
+title.Size = UDim2.new(0, 420, 1, 0); title.Position = UDim2.new(0, 50, 0, 0)
+title.BackgroundTransparency = 1; title.Text = "Yuri Hub v7 Reworked  •  " .. selectedDevice; title.TextColor3 = Color3.fromRGB(247, 238, 255)
 title.Font = Enum.Font.GothamBold; title.TextSize = 14; title.TextXAlignment = Enum.TextXAlignment.Left; title.Parent = topBar
 
 local minBtn = Instance.new("TextButton")
@@ -318,7 +345,7 @@ local function triggerEmote(name)
 	sendChatMsg("/e " .. name)
 end
 
--- Submódulos (com fallback local caso ainda não estejam no repo)
+-- Submódulos
 local espMod = fetchModule("src/core/esp.lua")
 local movMod = fetchModule("src/core/movement.lua")
 local animMod = fetchModule("src/anim/r6_controllers.lua")
@@ -448,6 +475,7 @@ local function setAntiAfk(on)
 	end)
 end
 
+local questLauncherGui = nil
 local function selfDestroyHub()
 	if destroyed then return end
 	destroyed = true; setFly(false)
@@ -457,6 +485,7 @@ local function selfDestroyHub()
 	if botMod and botMod.destroy then pcall(function() botMod:destroy() end) end
 	HubESP.playersEnabled = false; HubESP.namesEnabled = false; HubESP.metersEnabled = false; HubESP.tracersEnabled = false; HubESP:clear()
 	for _, w in ipairs(floatingWindows) do pcall(function() w:Destroy() end) end
+	if questLauncherGui then pcall(function() questLauncherGui:Destroy() end) end
 	pcall(function() clickSound:Destroy() end); pcall(function() screenGui:Destroy() end)
 end
 
@@ -550,8 +579,11 @@ end
 local pMain = createPage("Main")
 addSection(pMain, "Status & Atalhos")
 local statsLbl = Instance.new("TextLabel"); statsLbl.Size = UDim2.new(1, -6, 0, 36); statsLbl.BackgroundColor3 = activeTheme.row; statsLbl.TextColor3 = Color3.fromRGB(245, 235, 255)
-statsLbl.Font = Enum.Font.GothamBold; statsLbl.TextSize = 12; statsLbl.Text = "FPS: -- | Ping: -- ms | Players: --"; statsLbl.Parent = pMain
+statsLbl.Font = Enum.Font.GothamBold; statsLbl.TextSize = 12; statsLbl.Text = "FPS: -- | Ping: -- ms | " .. selectedDevice; statsLbl.Parent = pMain
 Instance.new("UICorner", statsLbl).CornerRadius = UDim.new(0, 7); registerTheme("row", statsLbl, "BackgroundColor3")
+addButton(pMain, "Jogo detectado", detectedGame and detectedGame.name or "Universal", function()
+	if detectedGame then openGameWindow(detectedGame) else notify("Nenhum PlaceId mapeado; hub universal ativa.") end
+end)
 addButton(pMain, "Rejoin Servidor", "Rejoin", function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end) end)
 
 local pBot = createPage("Bot")
@@ -637,7 +669,7 @@ local pAbout = createPage("About")
 addSection(pAbout, "Sobre o Yuri Hub v7 Reworked")
 local aboutBox = Instance.new("TextLabel"); aboutBox.Size = UDim2.new(1, -6, 0, 148); aboutBox.BackgroundColor3 = activeTheme.row; aboutBox.TextColor3 = Color3.fromRGB(245, 235, 255)
 aboutBox.Font = Enum.Font.GothamSemibold; aboutBox.TextSize = 12; aboutBox.TextWrapped = true
-aboutBox.Text = "Yuri Hub v7 Reworked • " .. BUILD_ID .. "\nmade by giselecorreglian\nRepo: garitogameslive-ui/Yuri-hub-v7-reworked\nAbas: Main, Bot, Games, Visuals, Animations, Movimento, Config, About"
+aboutBox.Text = "Yuri Hub v7 Reworked • " .. BUILD_ID .. "\nmade by giselecorreglian\nModo: " .. selectedDevice .. (isVR and (" (" .. vrPlatform .. ")") or "") .. "\nAbas: Main, Bot, Games, Visuals, Animations, Movimento, Config, About"
 aboutBox.Parent = pAbout; Instance.new("UICorner", aboutBox).CornerRadius = UDim.new(0, 8); registerTheme("row", aboutBox, "BackgroundColor3")
 
 local tabNames = { "Main", "Bot", "Games", "Visuals", "Animations", "Movimento", "Config", "About" }
@@ -670,7 +702,7 @@ task.spawn(function()
 		if destroyed then return end; frames += 1; local now = os.clock()
 		if now - last >= 1 then
 			local pingMs = 0; pcall(function() pingMs = math.floor(player:GetNetworkPing() * 1000) end)
-			statsLbl.Text = string.format("FPS: %d | Ping: %d ms | Players: %d | %s", frames, pingMs, #Players:GetPlayers(), GuiService:IsTenFootInterface() and "Console" or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and "Mobile" or "PC"))
+			statsLbl.Text = string.format("FPS: %d | Ping: %d ms | %s%s", frames, pingMs, selectedDevice, detectedGame and (" • " .. detectedGame.code) or "")
 			frames = 0; last = now
 		end
 	end))
@@ -678,4 +710,70 @@ end)
 
 applyTheme(savedConfig.theme)
 selectTab("Main")
-notify("Yuri Hub v7 Reworked carregada!")
+
+-- Launcher exclusivo Meta Quest VR (abre a hub só no clique)
+if isVR then
+	local qGui = Instance.new("ScreenGui")
+	qGui.Name = "YuriHubV7_QuestLauncher"
+	qGui.ResetOnSpawn = false
+	qGui.IgnoreGuiInset = true
+	qGui.DisplayOrder = 120
+	qGui.Parent = playerGui
+	questLauncherGui = qGui
+
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(0, 390, 0, 175)
+	card.Position = UDim2.new(0.5, -195, 0.5, -87)
+	card.BackgroundColor3 = activeTheme.top
+	card.BorderSizePixel = 0
+	card.Parent = qGui
+	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 14)
+	local st = Instance.new("UIStroke", card); st.Color = activeTheme.accent; st.Thickness = 1.6
+
+	local qTitle = Instance.new("TextLabel")
+	qTitle.Size = UDim2.new(1, -24, 0, 28); qTitle.Position = UDim2.new(0, 12, 0, 14)
+	qTitle.BackgroundTransparency = 1; qTitle.Text = "Meta Quest VR Launcher"
+	qTitle.TextColor3 = Color3.fromRGB(247, 238, 255); qTitle.Font = Enum.Font.GothamBold; qTitle.TextSize = 17
+	qTitle.TextXAlignment = Enum.TextXAlignment.Left; qTitle.Parent = card
+
+	local qSub = Instance.new("TextLabel")
+	qSub.Size = UDim2.new(1, -24, 0, 44); qSub.Position = UDim2.new(0, 12, 0, 46)
+	qSub.BackgroundTransparency = 1; qSub.TextWrapped = true
+	qSub.Text = "Launcher exclusivo para Meta Quest. A hub fica recolhida até você confirmar."
+	qSub.TextColor3 = activeTheme.textSoft; qSub.Font = Enum.Font.Gotham; qSub.TextSize = 12
+	qSub.TextXAlignment = Enum.TextXAlignment.Left; qSub.Parent = card
+
+	local openHubBtn = Instance.new("TextButton")
+	openHubBtn.Size = UDim2.new(0, 180, 0, 42); openHubBtn.Position = UDim2.new(0, 12, 1, -56)
+	openHubBtn.BackgroundColor3 = activeTheme.accentStrong; openHubBtn.Text = "Abrir Hub"
+	openHubBtn.TextColor3 = Color3.fromRGB(255, 255, 255); openHubBtn.Font = Enum.Font.GothamBold; openHubBtn.TextSize = 14
+	openHubBtn.Parent = card
+	Instance.new("UICorner", openHubBtn).CornerRadius = UDim.new(0, 9)
+
+	local exitBtn = Instance.new("TextButton")
+	exitBtn.Size = UDim2.new(0, 174, 0, 42); exitBtn.Position = UDim2.new(1, -186, 1, -56)
+	exitBtn.BackgroundColor3 = Color3.fromRGB(92, 34, 78); exitBtn.Text = "Fechar"
+	exitBtn.TextColor3 = Color3.fromRGB(255, 255, 255); exitBtn.Font = Enum.Font.GothamBold; exitBtn.TextSize = 14
+	exitBtn.Parent = card
+	Instance.new("UICorner", exitBtn).CornerRadius = UDim.new(0, 9)
+
+	openHubBtn.MouseButton1Click:Connect(function()
+		playClick()
+		mainFrame.Visible = true
+		miniIconBtn.Visible = false
+		qGui:Destroy()
+		questLauncherGui = nil
+		notify("Hub aberta no Meta Quest VR")
+	end)
+
+	exitBtn.MouseButton1Click:Connect(function()
+		playClick()
+		selfDestroyHub()
+	end)
+else
+	notify("Yuri Hub v7 Reworked carregada (" .. selectedDevice .. ")!")
+end
+
+if detectedGame and not isVR then
+	task.defer(function() openGameWindow(detectedGame) end)
+end
