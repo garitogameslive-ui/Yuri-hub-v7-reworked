@@ -71,7 +71,7 @@ if not player then return end
 local playerGui = player:WaitForChild("PlayerGui", 10)
 if not playerGui then return end
 
-for _, name in ipairs({ "YuriHubV6", "YuriHubV7", "YuriHubV7_Reworked", "YuriHubV7_LoadError" }) do
+for _, name in ipairs({ "YuriHubV6", "YuriHubV7", "YuriHubV7_Reworked", "YuriHubV7_LoadError", "LoadingScreenYuriHubV7" }) do
 	local old = playerGui:FindFirstChild(name)
 	if old then pcall(function() old:Destroy() end) end
 end
@@ -125,18 +125,30 @@ local function playClick()
 end
 
 local function fetchModule(relPath)
+	local clean = tostring(relPath or ""):gsub("^/+", "")
 	local src
 	if type(args.fetchRaw) == "function" then
-		src = args.fetchRaw(relPath)
+		src = args.fetchRaw(clean)
+		if not src then
+			local baseName = clean:match("([^/]+)$")
+			if baseName then src = args.fetchRaw(baseName) end
+		end
 	else
-		local url = REPO_RAW .. relPath .. "?cb=" .. tostring(os.time())
-		local ok, raw = pcall(function() return game:HttpGet(url) end)
-		if ok and type(raw) == "string" and #raw >= 20 and not raw:find("<!DOCTYPE html>", 1, true) then
-			src = raw
+		local candidates = { clean }
+		local baseName = clean:match("([^/]+)$")
+		if baseName and baseName ~= clean then table.insert(candidates, baseName) end
+		for _, cand in ipairs(candidates) do
+			local sep = cand:find("?", 1, true) and "&" or "?"
+			local url = REPO_RAW .. cand .. sep .. "cb=" .. tostring(os.time()) .. "_" .. tostring(math.random(1000, 9999))
+			local ok, raw = pcall(function() return game:HttpGet(url) end)
+			if ok and type(raw) == "string" and #raw >= 20 and not raw:find("<!DOCTYPE html>", 1, true) and not raw:find("<html", 1, true) then
+				src = raw
+				break
+			end
 		end
 	end
 	if not src then return nil end
-	local fn = loadstring(src, "@" .. relPath)
+	local fn = loadstring(src, "@" .. clean)
 	if type(fn) ~= "function" then return nil end
 	local okMod, mod = pcall(fn, args)
 	return okMod and mod or nil
@@ -312,7 +324,6 @@ local movMod = fetchModule("src/core/movement.lua")
 local animMod = fetchModule("src/anim/r6_controllers.lua")
 local botMod = fetchModule("src/tools/yuri_bot.lua")
 
--- Fallback ESP
 local hasDrawing = (type(Drawing) == "table" and type(Drawing.new) == "function")
 local HubESP = espMod or {
 	playersEnabled = false, namesEnabled = false, metersEnabled = false, tracersEnabled = false,
@@ -344,7 +355,6 @@ local HubESP = espMod or {
 	end,
 }
 
--- Fallback Animações R6
 local function getAnimCtrl()
 	if animMod and animMod.create then return animMod.create() end
 	return {
@@ -358,7 +368,6 @@ local function getAnimCtrl()
 end
 local animCtrl = getAnimCtrl()
 
--- Fallback Bot
 if not botMod then
 	botMod = {
 		enabled = false, followEnabled = false, autoJumpEnabled = false, autoReplyEnabled = true, targetName = "",
@@ -367,7 +376,6 @@ if not botMod then
 	}
 end
 
--- Movimento (Fly + Fling + Noclip + InfJump)
 local flyEnabled, flyConn, flyBV, flyBG = false, nil, nil, nil
 local function setFly(on)
 	if movMod and movMod.setFly then movMod.setFly(on, flySpeed); return end
@@ -477,4 +485,197 @@ searchBox.BackgroundColor3 = activeTheme.row; searchBox.PlaceholderText = "Busca
 searchBox.Font = Enum.Font.Gotham; searchBox.TextSize = 12; searchBox.ClearTextOnFocus = false; searchBox.Parent = sidebar
 Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 6); registerTheme("row", searchBox, "BackgroundColor3")
 
-local tabList = Instance.
+local tabList = Instance.new("ScrollingFrame"); tabList.Size = UDim2.new(1, -14, 1, -48); tabList.Position = UDim2.new(0, 7, 0, 44)
+tabList.BackgroundTransparency = 1; tabList.BorderSizePixel = 0; tabList.ScrollBarThickness = 3
+tabList.AutomaticCanvasSize = Enum.AutomaticSize.Y; tabList.CanvasSize = UDim2.new(0, 0, 0, 0); tabList.Parent = sidebar
+Instance.new("UIListLayout", tabList).Padding = UDim.new(0, 5)
+
+local content = Instance.new("Frame"); content.Size = UDim2.new(1, -188, 1, -62); content.Position = UDim2.new(0, 180, 0, 54)
+content.BackgroundColor3 = activeTheme.content; content.BorderSizePixel = 0; content.Parent = mainFrame
+Instance.new("UICorner", content).CornerRadius = UDim.new(0, 9); registerTheme("content", content, "BackgroundColor3")
+
+local pages, tabBtns, searchableRows = {}, {}, {}
+
+local function createPage(name)
+	local scroll = Instance.new("ScrollingFrame"); scroll.Name = name; scroll.Size = UDim2.new(1, -16, 1, -16); scroll.Position = UDim2.new(0, 8, 0, 8)
+	scroll.BackgroundTransparency = 1; scroll.BorderSizePixel = 0; scroll.ScrollBarThickness = 4; scroll.AutomaticCanvasSize = Enum.AutomaticSize.Y; scroll.CanvasSize = UDim2.new(0, 0, 0, 0); scroll.Visible = false; scroll.Parent = content
+	Instance.new("UIListLayout", scroll).Padding = UDim.new(0, 7)
+	pages[name] = scroll; return scroll
+end
+local function addSection(parent, text)
+	local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -6, 0, 22); lbl.BackgroundTransparency = 1; lbl.Text = string.upper(text)
+	lbl.TextColor3 = activeTheme.textSoft; lbl.Font = Enum.Font.GothamBold; lbl.TextSize = 11; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = parent
+	registerTheme("textSoft", lbl, "TextColor3")
+end
+local function addToggle(parent, labelText, initial, cb)
+	local cur = initial or false
+	local row = Instance.new("Frame"); row.Size = UDim2.new(1, -6, 0, 40); row.BackgroundColor3 = activeTheme.row; row.BorderSizePixel = 0; row.Parent = parent
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7); registerTheme("row", row, "BackgroundColor3")
+	local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -92, 1, 0); lbl.Position = UDim2.new(0, 12, 0, 0); lbl.BackgroundTransparency = 1
+	lbl.Text = labelText; lbl.TextColor3 = Color3.fromRGB(242, 233, 255); lbl.Font = Enum.Font.GothamSemibold; lbl.TextSize = 12; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
+	local btn = Instance.new("TextButton"); btn.Size = UDim2.new(0, 62, 0, 26); btn.Position = UDim2.new(1, -72, 0.5, -13); btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.Font = Enum.Font.GothamBold; btn.TextSize = 11; btn.Parent = row
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
+	local function refresh() btn.Text = cur and "ON" or "OFF"; btn.BackgroundColor3 = cur and activeTheme.accent or Color3.fromRGB(68, 46, 96) end
+	refresh()
+	btn.MouseButton1Click:Connect(function() playClick(); cur = not cur; refresh(); notify(labelText .. (cur and " ON" or " OFF")); if cb then pcall(cb, cur) end end)
+	table.insert(searchableRows, { frame = row, name = string.lower(labelText) })
+end
+local function addButton(parent, labelText, btnText, cb)
+	local row = Instance.new("Frame"); row.Size = UDim2.new(1, -6, 0, 40); row.BackgroundColor3 = activeTheme.row; row.BorderSizePixel = 0; row.Parent = parent
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 7); registerTheme("row", row, "BackgroundColor3")
+	local lbl = Instance.new("TextLabel"); lbl.Size = UDim2.new(1, -124, 1, 0); lbl.Position = UDim2.new(0, 12, 0, 0); lbl.BackgroundTransparency = 1
+	lbl.Text = labelText; lbl.TextColor3 = Color3.fromRGB(242, 233, 255); lbl.Font = Enum.Font.GothamSemibold; lbl.TextSize = 12; lbl.TextXAlignment = Enum.TextXAlignment.Left; lbl.Parent = row
+	local btn = Instance.new("TextButton"); btn.Size = UDim2.new(0, 96, 0, 26); btn.Position = UDim2.new(1, -106, 0.5, -13); btn.BackgroundColor3 = activeTheme.accentStrong; btn.Text = btnText; btn.TextColor3 = Color3.fromRGB(255, 255, 255); btn.Font = Enum.Font.GothamBold; btn.TextSize = 11; btn.Parent = row
+	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6); registerTheme("accentStrong", btn, "BackgroundColor3")
+	btn.MouseButton1Click:Connect(function() playClick(); if cb then pcall(cb) end end)
+	table.insert(searchableRows, { frame = row, name = string.lower(labelText) })
+	return btn
+end
+
+local gameWindows = {}
+local function openGameWindow(g)
+	if not gameWindows[g.slug] then
+		local win, body = createFloatingWindow("YuriHub_Game_" .. g.slug, g.code .. " • " .. g.name, UDim2.new(0, 320, 0, 220), UDim2.new(0.5, 205, 0.5, -110))
+		local mod = fetchModule("src/games/" .. g.slug .. ".lua")
+		if type(mod) == "function" then
+			pcall(function() mod({ addSection = function(t) addSection(body, t) end, addToggle = function(t, d, cb) addToggle(body, t, d, cb) end, addButton = function(t, b, cb) addButton(body, t, b, cb) end, notify = notify }) end)
+		else
+			addButton(body, "Modulo src/games/" .. g.slug .. ".lua", "OK", function() notify("Pronto para subir no repo") end)
+		end
+		gameWindows[g.slug] = win
+	end
+	gameWindows[g.slug].Visible = true
+end
+
+local pMain = createPage("Main")
+addSection(pMain, "Status & Atalhos")
+local statsLbl = Instance.new("TextLabel"); statsLbl.Size = UDim2.new(1, -6, 0, 36); statsLbl.BackgroundColor3 = activeTheme.row; statsLbl.TextColor3 = Color3.fromRGB(245, 235, 255)
+statsLbl.Font = Enum.Font.GothamBold; statsLbl.TextSize = 12; statsLbl.Text = "FPS: -- | Ping: -- ms | Players: --"; statsLbl.Parent = pMain
+Instance.new("UICorner", statsLbl).CornerRadius = UDim.new(0, 7); registerTheme("row", statsLbl, "BackgroundColor3")
+addButton(pMain, "Rejoin Servidor", "Rejoin", function() pcall(function() TeleportService:TeleportToPlaceInstance(game.PlaceId, game.JobId, player) end) end)
+
+local pBot = createPage("Bot")
+addSection(pBot, "Yuri Companion Bot")
+local botRow = Instance.new("Frame"); botRow.Size = UDim2.new(1, -6, 0, 40); botRow.BackgroundColor3 = activeTheme.row; botRow.BorderSizePixel = 0; botRow.Parent = pBot
+Instance.new("UICorner", botRow).CornerRadius = UDim.new(0, 7); registerTheme("row", botRow, "BackgroundColor3")
+local botTargetBox = Instance.new("TextBox"); botTargetBox.Size = UDim2.new(1, -116, 1, -8); botTargetBox.Position = UDim2.new(0, 8, 0, 4)
+botTargetBox.BackgroundColor3 = activeTheme.content; botTargetBox.PlaceholderText = "Alvo para seguir"; botTargetBox.Text = ""
+botTargetBox.TextColor3 = Color3.fromRGB(245, 235, 255); botTargetBox.Font = Enum.Font.Gotham; botTargetBox.TextSize = 11; botTargetBox.Parent = botRow
+Instance.new("UICorner", botTargetBox).CornerRadius = UDim.new(0, 6)
+local botSetBtn = Instance.new("TextButton"); botSetBtn.Size = UDim2.new(0, 96, 0, 26); botSetBtn.Position = UDim2.new(1, -104, 0.5, -13)
+botSetBtn.BackgroundColor3 = activeTheme.accentStrong; botSetBtn.Text = "Definir"; botSetBtn.TextColor3 = Color3.fromRGB(255, 255, 255); botSetBtn.Font = Enum.Font.GothamBold; botSetBtn.TextSize = 11; botSetBtn.Parent = botRow
+Instance.new("UICorner", botSetBtn).CornerRadius = UDim.new(0, 6); registerTheme("accentStrong", botSetBtn, "BackgroundColor3")
+botSetBtn.MouseButton1Click:Connect(function() playClick(); botMod.targetName = botTargetBox.Text; notify("Alvo: " .. botTargetBox.Text) end)
+addToggle(pBot, "Ativar Bot", false, function(on) botMod:setEnabled(on) end)
+addToggle(pBot, "Seguir Alvo", false, function(on) botMod.followEnabled = on end)
+addToggle(pBot, "Auto Jump", false, function(on) botMod.autoJumpEnabled = on end)
+addToggle(pBot, "Auto Responder Chat", true, function(on) botMod.autoReplyEnabled = on end)
+addButton(pBot, "Falar no Chat Agora", "Enviar", function() sendChatMsg("Opa, Yuri Bot Reworked ativo!") end)
+addButton(pBot, "Acenar (/e wave)", "Wave", function() triggerEmote("wave") end)
+
+local pGames = createPage("Games")
+addSection(pGames, "Jogos Suportados")
+for _, g in ipairs(GAME_MODULES) do addButton(pGames, g.code .. " • " .. g.name, "Janela", function() openGameWindow(g) end) end
+
+local pVisuals = createPage("Visuals")
+addSection(pVisuals, "ESP & Tracers")
+addToggle(pVisuals, "ESP Players", false, function(on) HubESP.playersEnabled = on; HubESP:refresh() end)
+addToggle(pVisuals, "ESP Names", false, function(on) HubESP.namesEnabled = on; HubESP:refresh() end)
+addToggle(pVisuals, "Meters ESP", false, function(on) HubESP.metersEnabled = on; HubESP:refresh() end)
+addToggle(pVisuals, "Trace ESP", false, function(on)
+	if on and not hasDrawing then notify("Sem Drawing API; usando Highlight/Tag."); return end
+	HubESP.tracersEnabled = on; HubESP:refresh()
+end)
+local espColBtn = addButton(pVisuals, "Cor do ESP", ESP_COLORS[espColorIdx].name, function()
+	espColorIdx = (espColorIdx % #ESP_COLORS) + 1; savedConfig.espColorIdx = espColorIdx; saveConfig()
+	espColBtn.Text = ESP_COLORS[espColorIdx].name; HubESP:refresh()
+end)
+addSection(pVisuals, "Temas")
+addButton(pVisuals, "Tema: Lilas Neon", "Aplicar", function() applyTheme("lilas") end)
+addButton(pVisuals, "Tema: Cyber Roxo", "Aplicar", function() applyTheme("cyber") end)
+addButton(pVisuals, "Tema: Dark Contraste", "Aplicar", function() applyTheme("dark") end)
+
+local pAnim = createPage("Animations")
+addSection(pAnim, "R6 Controllers")
+addToggle(pAnim, "TweenSlop R6", false, function(on) animCtrl.setTweenSlop(on) end)
+addToggle(pAnim, "Headbop R6", false, function(on) animCtrl.setHeadbop(on) end)
+addToggle(pAnim, "Cartoon Fall: Andar no ar (2048)", false, function(on) animCtrl.setCartoonFloor(on) end)
+addToggle(pAnim, "Cartoon Fall: Animacao", false, function(on) animCtrl.setCartoonAnim(on) end)
+addButton(pAnim, "Cartoon Fall: /e wave", "Tchau", function() animCtrl.wave() end)
+
+local pMov = createPage("Movimento")
+addSection(pMov, "Fly & Fling")
+addToggle(pMov, "Fly", false, setFly)
+local flySpdBtn = addButton(pMov, "Velocidade do Fly", tostring(flySpeed), function()
+	flySpeed = (flySpeed >= 180) and 45 or (flySpeed + 30); savedConfig.flySpeed = flySpeed; saveConfig()
+	flySpdBtn.Text = tostring(flySpeed); notify("Fly speed: " .. tostring(flySpeed))
+end)
+local flingRow = Instance.new("Frame"); flingRow.Size = UDim2.new(1, -6, 0, 40); flingRow.BackgroundColor3 = activeTheme.row; flingRow.BorderSizePixel = 0; flingRow.Parent = pMov
+Instance.new("UICorner", flingRow).CornerRadius = UDim.new(0, 7); registerTheme("row", flingRow, "BackgroundColor3")
+local flingBox = Instance.new("TextBox"); flingBox.Size = UDim2.new(1, -116, 1, -8); flingBox.Position = UDim2.new(0, 8, 0, 4)
+flingBox.BackgroundColor3 = activeTheme.content; flingBox.PlaceholderText = "Nome do player (vazio = mais perto)"; flingBox.Text = ""
+flingBox.TextColor3 = Color3.fromRGB(245, 235, 255); flingBox.Font = Enum.Font.Gotham; flingBox.TextSize = 11; flingBox.Parent = flingRow
+Instance.new("UICorner", flingBox).CornerRadius = UDim.new(0, 6)
+local flingBtn = Instance.new("TextButton"); flingBtn.Size = UDim2.new(0, 96, 0, 26); flingBtn.Position = UDim2.new(1, -104, 0.5, -13)
+flingBtn.BackgroundColor3 = activeTheme.accentStrong; flingBtn.Text = "Fling"; flingBtn.TextColor3 = Color3.fromRGB(255, 255, 255); flingBtn.Font = Enum.Font.GothamBold; flingBtn.TextSize = 11; flingBtn.Parent = flingRow
+Instance.new("UICorner", flingBtn).CornerRadius = UDim.new(0, 6); registerTheme("accentStrong", flingBtn, "BackgroundColor3")
+flingBtn.MouseButton1Click:Connect(function() playClick(); flingPlayer(flingBox.Text) end)
+addSection(pMov, "Fisica & Checkpoints")
+addToggle(pMov, "Noclip", false, setNoclip)
+addToggle(pMov, "Infinite Jump", false, setInfJump)
+addButton(pMov, "Salvar Checkpoint A", "Salvar A", function() local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart"); if r then savedCheckpoints.A = r.CFrame; notify("Checkpoint A salvo!") end end)
+addButton(pMov, "TP Checkpoint A", "Ir A", function() local r = player.Character and player.Character:FindFirstChild("HumanoidRootPart"); if r and savedCheckpoints.A then r.CFrame = savedCheckpoints.A end end)
+
+local pConfig = createPage("Config")
+addSection(pConfig, "Sistema")
+keybindBtnRef = addButton(pConfig, "Tecla da Hub (PC)", hubToggleKey.Name, function() listeningKeybind = true; keybindBtnRef.Text = "..." end)
+addToggle(pConfig, "Som de clique", soundEnabled, function(on) soundEnabled = on; savedConfig.soundEnabled = on; saveConfig() end)
+addToggle(pConfig, "Anti-AFK", false, setAntiAfk)
+addButton(pConfig, "Self-Destroy", "Remover", selfDestroyHub)
+
+local pAbout = createPage("About")
+addSection(pAbout, "Sobre o Yuri Hub v7 Reworked")
+local aboutBox = Instance.new("TextLabel"); aboutBox.Size = UDim2.new(1, -6, 0, 148); aboutBox.BackgroundColor3 = activeTheme.row; aboutBox.TextColor3 = Color3.fromRGB(245, 235, 255)
+aboutBox.Font = Enum.Font.GothamSemibold; aboutBox.TextSize = 12; aboutBox.TextWrapped = true
+aboutBox.Text = "Yuri Hub v7 Reworked • " .. BUILD_ID .. "\nmade by giselecorreglian\nRepo: garitogameslive-ui/Yuri-hub-v7-reworked\nAbas: Main, Bot, Games, Visuals, Animations, Movimento, Config, About"
+aboutBox.Parent = pAbout; Instance.new("UICorner", aboutBox).CornerRadius = UDim.new(0, 8); registerTheme("row", aboutBox, "BackgroundColor3")
+
+local tabNames = { "Main", "Bot", "Games", "Visuals", "Animations", "Movimento", "Config", "About" }
+local activePage = "Main"
+local function selectTab(name)
+	activePage = name
+	for k, p in pairs(pages) do p.Visible = (k == name) end
+	for k, b in pairs(tabBtns) do
+		local act = (k == name)
+		b.BackgroundColor3 = act and activeTheme.accentStrong or activeTheme.row
+		b.TextColor3 = act and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(192, 170, 220)
+	end
+end
+for _, name in ipairs(tabNames) do
+	local b = Instance.new("TextButton"); b.Size = UDim2.new(1, 0, 0, 32); b.Text = name; b.Font = Enum.Font.GothamBold; b.TextSize = 12; b.BorderSizePixel = 0; b.Parent = tabList
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6); tabBtns[name] = b
+	b.MouseButton1Click:Connect(function() playClick(); selectTab(name) end)
+end
+
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = string.lower(searchBox.Text)
+	if q == "" then selectTab(activePage); for _, item in ipairs(searchableRows) do item.frame.Visible = true end; return end
+	for _, p in pairs(pages) do p.Visible = true end
+	for _, item in ipairs(searchableRows) do item.frame.Visible = string.find(item.name, q, 1, true) ~= nil end
+end)
+
+task.spawn(function()
+	local frames, last = 0, os.clock()
+	trackConn(RunService.RenderStepped:Connect(function()
+		if destroyed then return end; frames += 1; local now = os.clock()
+		if now - last >= 1 then
+			local pingMs = 0; pcall(function() pingMs = math.floor(player:GetNetworkPing() * 1000) end)
+			statsLbl.Text = string.format("FPS: %d | Ping: %d ms | Players: %d | %s", frames, pingMs, #Players:GetPlayers(), GuiService:IsTenFootInterface() and "Console" or (UserInputService.TouchEnabled and not UserInputService.KeyboardEnabled and "Mobile" or "PC"))
+			frames = 0; last = now
+		end
+	end))
+end)
+
+applyTheme(savedConfig.theme)
+selectTab("Main")
+notify("Yuri Hub v7 Reworked carregada!")
